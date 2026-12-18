@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ludo Duplica 3D — Multijugador, Chat y Micrófono</title>
+  <style>
+    :root {
+      --bg-dark: #0f1021;
+      --panel-bg: rgba(20, 22, 43, 0.9);
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --text-main: #f5f7ff;
+      --text-muted: #b4bcd8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 25% 15%, #1e2147 0%, var(--bg-dark) 70%);
+      color: var(--text-main);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, sans-serif;
+    }
+
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    .hud {
+      position: fixed; top: 16px; left: 16px;
+      width: min(382px, calc(100vw - 32px));
+      background: var(--panel-bg); backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border); border-radius: 16px;
+      padding: 15px; box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+      z-index: 10; display: flex; flex-direction: column; gap: 10px;
+      max-height: calc(100vh - 68px); overflow-y: auto;
+    }
+
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title { font-size: 1.05rem; font-weight: 700; }
+    .badge {
+      font-size: 0.72rem; padding: 3px 8px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1); color: var(--text-muted);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .badge.online { background: rgba(34, 197, 94, 0.2); color: #86efac; border-color: rgba(34, 197, 94, 0.45); }
+
+    .team-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .team-box {
+      padding: 8px 10px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.78rem; display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .turn-box {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .color-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #000; box-shadow: 0 0 0 1.5px #fff; flex-shrink: 0; }
+    .turn-label { font-size: 0.92rem; font-weight: 700; }
+    .turn-sub { font-size: 0.76rem; color: var(--text-muted); }
+
+    .dice-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(0, 0, 0, 0.28); border-radius: 12px; padding: 10px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dice-val { font-size: 1.35rem; font-weight: 800; }
+
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      cursor: pointer; border: none; border-radius: 10px; padding: 9px 11px;
+      font-weight: 600; font-size: 0.82rem; color: #fff;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.16); }
+    button.mic-on { background: linear-gradient(135deg, #16a34a, #22c55e); }
+
+    .scores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .score-card {
+      padding: 8px 10px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.75rem; display: flex; flex-direction: column; gap: 2px;
+    }
+    .score-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .score-left { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mini-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #000; flex-shrink: 0; }
+
+    /* Panel de Chat y Voz en equipo */
+    .comm-box {
+      background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .comm-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.78rem; font-weight: 700; }
+    .chat-messages {
+      max-height: 110px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+      font-size: 0.76rem; padding-right: 2px;
+    }
+    .chat-msg { background: rgba(255, 255, 255, 0.06); padding: 5px 8px; border-radius: 8px; line-height: 1.3; }
+    .chat-msg strong { color: #93c5fd; }
+    .chat-form { display: flex; gap: 6px; }
+    .chat-form input { flex: 1; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.18); background: #0e1126; color: #fff; font-size: 0.8rem; }
+    .chat-form button { padding: 7px 11px; }
+
+    .log { font-size: 0.76rem; color: var(--text-muted); line-height: 1.35; }
+    .help {
+      position: fixed; bottom: 16px; left: 16px;
+      background: var(--panel-bg); border: 1px solid var(--panel-border);
+      border-radius: 12px; padding: 8px 12px; font-size: 0.75rem; color: var(--text-muted); z-index: 10;
+    }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(6, 8, 20, 0.8);
+      display: none; align-items: center; justify-content: center; z-index: 30; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: min(590px, 100%); max-height: calc(100vh - 32px); overflow-y: auto;
+      background: #171a36; border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 18px; padding: 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      display: flex; flex-direction: column; gap: 13px;
+    }
+    .modal h2 { font-size: 1.18rem; }
+    .modal h3 { font-size: 0.96rem; color: #e2e8f0; }
+    .modal p, .modal li { font-size: 0.84rem; color: var(--text-muted); line-height: 1.46; }
+    .modal ul, .modal ol { padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+
+    .field-row { display: flex; flex-direction: column; gap: 6px; }
+    .field-row label { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; }
+
+    .player-config-list { display: flex; flex-direction: column; gap: 9px; }
+    .player-config-card {
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px; padding: 10px;
+      display: grid; grid-template-columns: 1.2fr 1fr 1fr 0.9fr; gap: 7px; align-items: center;
+    }
+    @media (max-width: 560px) { .player-config-card { grid-template-columns: 1fr; } }
+
+    input[type="text"], select, textarea {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18); background: #0e1126;
+      color: #fff; font-size: 0.82rem;
+    }
+    textarea { min-height: 70px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; }
+    .error-msg { color: #fda4af; font-size: 0.82rem; min-height: 16px; }
+    .status-ok { color: #86efac; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <aside class="hud">
+    <div class="header">
+      <div class="title">Ludo Duplica 3D</div>
+      <span id="badge-conn" class="badge">Local</span>
+    </div>
+
+    <div class="team-scores">
+      <div class="team-box"><span>Equipo A</span><strong id="team-a-score">0 pts</strong></div>
+      <div class="team-box"><span>Equipo B</span><strong id="team-b-score">0 pts</strong></div>
+    </div>
+
+    <div class="turn-box">
+      <div id="turn-dot" class="color-dot" style="background: #ff5ca8;"></div>
+      <div class="turn-info">
+        <div id="turn-label" class="turn-label">Turno: Jugador 1</div>
+        <div id="turn-sub" class="turn-sub">Lanza el dado para comenzar</div>
+      </div>
+    </div>
+
+    <div class="dice-row">
+      <span style="font-size:0.82rem; color:var(--text-muted);">Resultado del dado</span>
+      <span id="dice-display" class="dice-val">—</span>
+    </div>
+
+    <div class="controls">
+      <button id="btn-roll">Lanzar dado</button>
+      <button id="btn-online" class="secondary">Jugar por enlace</button>
+      <button id="btn-setup" class="secondary">Configurar partida</button>
+      <button id="btn-instructions" class="secondary">Instrucciones</button>
+    </div>
+
+    <div class="scores" id="scores"></div>
+
+    <!-- Chat y Micrófono en equipo -->
+    <div class="comm-box">
+      <div class="comm-header">
+        <span>Chat y Voz de Equipo</span>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-mic" class="secondary" style="padding:5px 9px; font-size:0.74rem;">Mic: OFF</button>
+          <button id="btn-mute-remote" class="secondary" style="padding:5px 9px; font-size:0.74rem;">Audio PC: ON</button>
+        </div>
+      </div>
+      <div id="chat-messages" class="chat-messages"></div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" placeholder="Escribe un mensaje a tu compañero..." autocomplete="off" />
+        <button type="submit">Enviar</button>
+      </form>
+      <audio id="remote-audio" autoplay playsinline></audio>
+    </div>
+
+    <div id="log" class="log">Configura tu partida o invita a un compañero con enlace.</div>
+  </aside>
+
+  <div class="help">Arrastra para rotar · Rueda para zoom · Clic en ficha 3D o dado</div>
+
+  <!-- Modal Multijugador por Enlace -->
+  <div id="online-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>Jugar, Chatear y Hablar por Enlace (WebRTC P2P)</h2>
+      <p>Al conectar por enlace se habilitan el <strong>chat en tiempo real</strong> y el <strong>micrófono de voz</strong> (requiere HTTPS o localhost).</p>
+
+      <div class="field-row">
+        <label>1. Anfitrión: genera el enlace de invitación:</label>
+        <button id="btn-create-invite">Generar enlace de invitación</button>
+        <textarea id="invite-link-out" readonly placeholder="Envía este enlace a tu compañero..."></textarea>
+      </div>
+
+      <div class="field-row">
+        <label>2. Compañero: pega el enlace y genera respuesta:</label>
+        <input type="text" id="invite-link-in" placeholder="Pega el enlace de invitación aquí..." />
+        <button id="btn-accept-invite" class="secondary">Conectar y generar enlace respuesta</button>
+        <textarea id="answer-link-out" readonly placeholder="Devuelve este enlace respuesta al anfitrión..."></textarea>
+      </div>
+
+      <div class="field-row">
+        <label>3. Anfitrión: pega la respuesta y finaliza:</label>
+        <input type="text" id="answer-link-in" placeholder="Pega el enlace respuesta aquí..." />
+        <button id="btn-finalize-link" class="secondary">Finalizar conexión en equipo</button>
+      </div>
+
+      <div id="online-status" class="status-ok">Estado: Desconectado</div>
+      <button id="btn-close-online" class="secondary">Cerrar</button>
+    </div>
+  </div>
+
+  <!-- Modal Configuración -->
+  <div id="setup-modal" class="modal-backdrop open" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>Configurar Partida — Ludo Duplica 3D</h2>
+      <p>Elige cantidad de jugadores, si son Humano o Computadora, nombre, color (Rosa, Celeste, Verde, Lila) y equipo (Equipo A o Equipo B).</p>
+      <div class="field-row">
+        <label for="player-count">Cantidad de jugadores</label>
+        <select id="player-count">
+          <option value="2">2 jugadores</option>
+          <option value="3">3 jugadores</option>
+          <option value="4" selected>4 jugadores</option>
+        </select>
+      </div>
+      <div id="player-config-list" class="player-config-list"></div>
+      <div id="setup-error" class="error-msg"></div>
+      <div class="controls">
+        <button id="btn-start-game">Iniciar partida</button>
+        <button id="btn-open-online-setup" class="secondary">Invitar por enlace</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Instrucciones -->
+  <div id="instructions-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h2>Instrucciones — Ludo Duplica 3D</h2>
+      <h3>Chat y Micrófono</h3>
+      <ul>
+        <li><strong>Chat:</strong> Escribe mensajes en el panel inferior y envíalos en tiempo real a tu compañero.</li>
+        <li><strong>Micrófono:</strong> Pulsa <em>Mic: OFF/ON</em> para activar o silenciar tu micrófono. El navegador te pedirá permiso de audio.</li>
+        <li><strong>Requisito:</strong> Para usar micrófono y WebRTC en otro dispositivo, publica el HTML en <strong>HTTPS</strong> (GitHub Pages, Netlify o Vercel).</li>
+      </ul>
+      <button id="btn-close-instructions">Entendido</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const COLOR_PALETTE = [
+      { id: 'pink',   label: 'Rosa',    hex: 0xff5ca8, css: '#ff5ca8' },
+      { id: 'cyan',   label: 'Celeste', hex: 0x38bdf8, css: '#38bdf8' },
+      { id: 'green',  label: 'Verde',   hex: 0x22c55e, css: '#22c55e' },
+      { id: 'purple', label: 'Lila',    hex: 0xa855f7, css: '#a855f7' }
+    ];
+
+    const CORNER_SLOTS = [
+      { startIndex: 0,  homeOffset: [-6,  6] },
+      { startIndex: 13, homeOffset: [ 6,  6] },
+      { startIndex: 26, homeOffset: [ 6, -6] },
+      { startIndex: 39, homeOffset: [-6, -6] }
+    ];
+
+    const ringCoords = [
+      [-6,1],[-5,1],[-4,1],[-3,1],[-2,1],
+      [-1,2],[-1,3],[-1,4],[-1,5],[-1,6],[0,6],[1,6],
+      [1,5],[1,4],[1,3],[1,2],
+      [2,1],[3,1],[4,1],[5,1],[6,1],[6,0],[6,-1],
+      [5,-1],[4,-1],[3,-1],[2,-1],
+      [1,-2],[1,-3],[1,-4],[1,-5],[1,-6],[0,-6],[-1,-6],
+      [-1,-5],[-1,-4],[-1,-3],[-1,-2],
+      [-2,-1],[-3,-1],[-4,-1],[-5,-1],[-6,-1],[-6,0]
+    ];
+    const TRACK_52 = Array.from({ length: 52 }, (_, i) => {
+      const [gx, gz] = ringCoords[i % ringCoords.length];
+      return new THREE.Vector3(gx * 1.15, 0.35, gz * 1.15);
+    });
+    const SAFE_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+
+    function createDiceFaceTexture(value) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 256, 256);
+      ctx.lineWidth = 18; ctx.strokeStyle = '#0f172a'; ctx.strokeRect(9, 9, 238, 238);
+      const pips = {
+        1: [[128, 128]], 2: [[70, 70], [186, 186]], 3: [[70, 70], [128, 128], [186, 186]],
+        4: [[70, 70], [186, 70], [70, 186], [186, 186]], 5: [[70, 70], [186, 70], [128, 128], [70, 186], [186, 186]],
+        6: [[70, 64], [186, 64], [70, 128], [186, 128], [70, 192], [186, 192]]
+      };
+      ctx.fillStyle = value === 1 || value === 6 ? '#dc2626' : '#090d16';
+      (pips[value] || pips[1]).forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.fill(); });
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const DICE_FACE_ROTATIONS = {
+      1: new THREE.Euler(Math.PI / 2, 0, 0), 2: new THREE.Euler(-Math.PI / 2, 0, 0),
+      3: new THREE.Euler(0, 0, -Math.PI / 2), 4: new THREE.Euler(0, 0, Math.PI / 2),
+      5: new THREE.Euler(0, 0, 0), 6: new THREE.Euler(Math.PI, 0, 0)
+    };
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0f1021, 0.015);
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 20, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.47;
+
+    scene.add(new THREE.AmbientLight(0xe2e8f0, 1.05));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(12, 24, 14); dirLight.castShadow = true; scene.add(dirLight);
+
+    const boardGroup = new THREE.Group(); scene.add(boardGroup);
+    const boardBase = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.9, 18.6), new THREE.MeshStandardMaterial({ color: 0x1b1f3b, roughness: 0.45 }));
+    boardBase.position.y = -0.45; boardGroup.add(boardBase);
+    const boardSurface = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.2, 17.4), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+    boardSurface.position.y = 0.08; boardGroup.add(boardSurface);
+
+    const homeMeshes = [], tileMeshes = [], homeSlots = {};
+    function buildBoardColors(players) {
+      homeMeshes.forEach(m => boardGroup.remove(m)); homeMeshes.length = 0;
+      tileMeshes.forEach(m => boardGroup.remove(m)); tileMeshes.length = 0;
+      CORNER_SLOTS.forEach((slot, idx) => {
+        const player = players[idx];
+        const colorHex = player ? player.hex : 0x64748b;
+        const [hx, hz] = slot.homeOffset;
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.35, 5.3), new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35 }));
+        baseMesh.position.set(hx * 1.15, 0.24, hz * 1.15); boardGroup.add(baseMesh); homeMeshes.push(baseMesh);
+        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(5.32, 0.37, 5.32)), new THREE.LineBasicMaterial({ color: 0x05070f }));
+        outline.position.copy(baseMesh.position); boardGroup.add(outline); homeMeshes.push(outline);
+        const innerPad = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.38, 3.7), new THREE.MeshStandardMaterial({ color: player ? 0xffffff : 0x1e293b, roughness: 0.5 }));
+        innerPad.position.set(hx * 1.15, 0.27, hz * 1.15); boardGroup.add(innerPad); homeMeshes.push(innerPad);
+        const offsets = [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]];
+        homeSlots[idx] = offsets.map(([ox, oz]) => new THREE.Vector3(hx * 1.15 + ox, 0.45, hz * 1.15 + oz));
+      });
+      const tileGeo = new THREE.CylinderGeometry(0.46, 0.5, 0.18, 24);
+      const tileEdgeGeo = new THREE.EdgesGeometry(tileGeo);
+      TRACK_52.forEach((pos, idx) => {
+        const isSafe = SAFE_INDICES.has(idx);
+        let color = 0xe2e8f0;
+        const ownerCorner = CORNER_SLOTS.findIndex(s => s.startIndex === idx);
+        if (ownerCorner !== -1 && players[ownerCorner]) color = players[ownerCorner].hex;
+        else if (isSafe) color = 0xfef08a;
+        const tile = new THREE.Mesh(tileGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.4 }));
+        tile.position.set(pos.x, 0.22, pos.z); boardGroup.add(tile); tileMeshes.push(tile);
+        const edge = new THREE.LineSegments(tileEdgeGeo, new THREE.LineBasicMaterial({ color: 0x111827 }));
+        edge.position.copy(tile.position); boardGroup.add(edge); tileMeshes.push(edge);
+      });
+    }
+
+    const centerGoal = new THREE.Mesh(new THREE.ConeGeometry(2.15, 1.05, 4), new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.45 }));
+    centerGoal.rotation.y = Math.PI / 4; centerGoal.position.y = 0.62; boardGroup.add(centerGoal);
+
+    const diceGroup = new THREE.Group(); diceGroup.position.set(0, 3.05, 0);
+    const diceGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+    const diceMesh = new THREE.Mesh(diceGeo, [1, 2, 3, 4, 5, 6].map(v => new THREE.MeshStandardMaterial({ map: createDiceFaceTexture(v), roughness: 0.3 })));
+    diceGroup.add(diceMesh);
+    diceGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(diceGeo), new THREE.LineBasicMaterial({ color: 0x000000 })));
+    scene.add(diceGroup);
+
+    const burstRing = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.65, 32), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+    burstRing.rotation.x = -Math.PI / 2; burstRing.position.y = 0.4; scene.add(burstRing);
+    let burstTimer = 0;
+
+    let playersConfig = [
+      { name: 'Tú',        isHuman: true,  colorId: 'pink',   hex: 0xff5ca8, css: '#ff5ca8', team: 'A', role: 'host',  ...CORNER_SLOTS[0] },
+      { name: 'Bot 1',     isHuman: false, colorId: 'cyan',   hex: 0x38bdf8, css: '#38bdf8', team: 'B', role: 'ai',    ...CORNER_SLOTS[1] },
+      { name: 'Compañero', isHuman: true,  colorId: 'green',  hex: 0x22c55e, css: '#22c55e', team: 'A', role: 'guest', ...CORNER_SLOTS[2] },
+      { name: 'Bot 2',     isHuman: false, colorId: 'purple', hex: 0xa855f7, css: '#a855f7', team: 'B', role: 'ai',    ...CORNER_SLOTS[3] }
+    ];
+
+    let localRole = 'host';
+    let peerConn = null, dataChannel = null, isConnected = false;
+    let localStream = null, micEnabled = false;
+
+    let state = { turnIdx: 0, diceValue: null, phase: 'ROLL', scores: [], tokens: [], hopAnim: null };
+    const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+
+    function appendChat(author, text) {
+      const box = document.getElementById('chat-messages');
+      const div = document.createElement('div');
+      div.className = 'chat-msg';
+      div.innerHTML = `<strong>${author}:</strong> ${text.replace(/</g, '&lt;')}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addBlackOutline(parent, geometry, position, scale = 1.07) {
+      const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x05070f, side: THREE.BackSide }));
+      m.position.copy(position); m.scale.setScalar(scale); parent.add(m);
+    }
+
+    function getTokenBoardPos(token) {
+      const player = playersConfig[token.playerIdx];
+      if (token.step === -1) return homeSlots[token.playerIdx][token.tokenIdx].clone();
+      if (token.step >= 51) {
+        const angle = (token.playerIdx * Math.PI) / 2 + token.tokenIdx * 0.25;
+        return new THREE.Vector3(Math.cos(angle) * 1.1, 0.65, Math.sin(angle) * 1.1);
+      }
+      const base = TRACK_52[(player.startIndex + token.step) % 52].clone();
+      base.y = 0.35; return base;
+    }
+
+    function createTokens() {
+      state.tokens.forEach(t => scene.remove(t.mesh));
+      state.tokens = [];
+      state.scores = playersConfig.map(() => 0);
+      playersConfig.forEach((player, pIdx) => {
+        for (let i = 0; i < 4; i++) {
+          const group = new THREE.Group();
+          const bodyGeo = new THREE.CylinderGeometry(0.34, 0.48, 1.05, 24);
+          const bodyPos = new THREE.Vector3(0, 0.52, 0);
+          const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: player.hex, roughness: 0.28 }));
+          body.position.copy(bodyPos); group.add(body); addBlackOutline(group, bodyGeo, bodyPos, 1.07);
+          const headGeo = new THREE.SphereGeometry(0.36, 20, 20);
+          const headPos = new THREE.Vector3(0, 1.12, 0);
+          const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({ color: player.hex, roughness: 0.22 }));
+          head.position.copy(headPos); group.add(head); addBlackOutline(group, headGeo, headPos, 1.08);
+          const ring = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.72, 28), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+          ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; group.add(ring);
+
+          const token = { playerIdx: pIdx, tokenIdx: i, step: -1, mesh: group, ring, targetPos: homeSlots[pIdx][i].clone() };
+          group.position.copy(token.targetPos); group.userData = { token };
+          scene.add(group); state.tokens.push(token);
+        }
+      });
+    }
+
+    function canControlPlayer(p) {
+      if (!p.isHuman) return false;
+      if (!isConnected) return true;
+      return p.role === localRole;
+    }
+
+    function sendNet(payload) {
+      if (dataChannel && dataChannel.readyState === 'open') dataChannel.send(JSON.stringify(payload));
+    }
+
+    function getLegalTokens(playerIdx, dice) {
+      return state.tokens.filter(t => t.playerIdx === playerIdx && t.step < 51 && (t.step === -1 ? dice === 6 : t.step + dice <= 51));
+    }
+
+    function updateHighlights() {
+      const p = playersConfig[state.turnIdx];
+      const legal = (state.phase === 'SELECT' && canControlPlayer(p)) ? new Set(getLegalTokens(state.turnIdx, state.diceValue)) : new Set();
+      state.tokens.forEach(t => { t.ring.material.opacity = legal.has(t) ? 0.92 : 0.0; });
+    }
+
+    function renderHUD() {
+      const p = playersConfig[state.turnIdx];
+      const badge = document.getElementById('badge-conn');
+      badge.textContent = isConnected ? `En línea (${localRole === 'host' ? 'Anfitrión' : 'Equipo'})` : 'Local';
+      badge.className = isConnected ? 'badge online' : 'badge';
+
+      const scoreA = playersConfig.reduce((acc, pl, idx) => pl.team === 'A' ? acc + (state.scores[idx] || 0) : acc, 0);
+      const scoreB = playersConfig.reduce((acc, pl, idx) => pl.team === 'B' ? acc + (state.scores[idx] || 0) : acc, 0);
+      document.getElementById('team-a-score').textContent = `${scoreA} pts`;
+      document.getElementById('team-b-score').textContent = `${scoreB} pts`;
+
+      document.getElementById('turn-dot').style.background = p.css;
+      document.getElementById('turn-label').textContent = `Turno: ${p.name} (Eq. ${p.team})`;
+      document.getElementById('turn-sub').textContent = canControlPlayer(p) ? 'Tu turno' : 'Esperando jugada remota / PC';
+      document.getElementById('dice-display').textContent = state.diceValue ?? '—';
+      document.getElementById('btn-roll').disabled = !(state.phase === 'ROLL' && canControlPlayer(p));
+
+      document.getElementById('scores').innerHTML = playersConfig.map((pl, idx) => `
+        <div class="score-card">
+          <div class="score-top">
+            <div class="score-left"><span class="mini-dot" style="background:${pl.css}"></span><span>${pl.name}</span></div>
+            <strong>${state.scores[idx]} pts</strong>
+          </div>
+          <span style="color:var(--text-muted); font-size:0.68rem;">Eq. ${pl.team} · ${pl.isHuman ? 'Humano' : 'PC'}</span>
+        </div>
+      `).join('');
+    }
+
+    function nextTurn(bonusTurn = false) {
+      if (!bonusTurn) state.turnIdx = (state.turnIdx + 1) % playersConfig.length;
+      state.diceValue = null; state.phase = 'ROLL';
+      updateHighlights(); renderHUD();
+      const p = playersConfig[state.turnIdx];
+      if (!p.isHuman && (!isConnected || localRole === 'host')) setTimeout(() => rollDice(), 650);
+    }
+
+    function animateHops(token, stepsList, onDone) {
+      let i = 0;
+      function stepOnce() {
+        if (i >= stepsList.length) { state.hopAnim = null; onDone(); return; }
+        const from = token.mesh.position.clone();
+        const to = stepsList[i];
+        token.targetPos = to.clone();
+        state.hopAnim = { token, from, to, progress: 0, duration: 0.22 };
+        i += 1; setTimeout(stepOnce, 230);
+      }
+      stepOnce();
+    }
+
+    function moveToken(token, remoteDice = null) {
+      const dice = remoteDice ?? state.diceValue;
+      state.phase = 'ANIM'; updateHighlights(); renderHUD();
+      const startStep = token.step, hops = [];
+      if (startStep === -1 && dice === 6) {
+        token.step = 0; state.scores[token.playerIdx] += 5; hops.push(getTokenBoardPos(token));
+      } else {
+        const targetStep = Math.min(51, startStep + dice);
+        state.scores[token.playerIdx] += (targetStep - startStep);
+        for (let s = startStep + 1; s <= targetStep; s++) { token.step = s; hops.push(getTokenBoardPos(token)); }
+      }
+      animateHops(token, hops, () => {
+        let captured = false;
+        if (token.step >= 0 && token.step < 51) {
+          const myTrack = (playersConfig[token.playerIdx].startIndex + token.step) % 52;
+          if (!SAFE_INDICES.has(myTrack)) {
+            state.tokens.forEach(other => {
+              if (other.playerIdx !== token.playerIdx && other.step >= 0 && other.step < 51) {
+                if ((playersConfig[other.playerIdx].startIndex + other.step) % 52 === myTrack) {
+                  other.step = -1; other.targetPos = getTokenBoardPos(other);
+                  state.scores[token.playerIdx] += 25; captured = true;
+                  burstRing.position.set(token.targetPos.x, 0.45, token.targetPos.z); burstTimer = 1.0;
+                }
+              }
+            });
+          }
+        }
+        if (token.step === 51) state.scores[token.playerIdx] += 30;
+        document.getElementById('log').textContent = captured
+          ? `¡Captura en equipo! ${playersConfig[token.playerIdx].name} (+25 pts).`
+          : `${playersConfig[token.playerIdx].name} avanzó ${dice} casillas.`;
+        setTimeout(() => nextTurn(dice === 6 || captured), 350);
+      });
+    }
+
+    function rollDice(forcedRoll = null) {
+      if (state.phase !== 'ROLL') return;
+      state.phase = 'ANIM'; renderHUD();
+      const roll = forcedRoll ?? (Math.floor(Math.random() * 6) + 1);
+      if (forcedRoll === null) sendNet({ type: 'ROLL', roll, turnIdx: state.turnIdx });
+
+      let t = 0;
+      const spin = setInterval(() => {
+        t += 1; diceGroup.rotation.x += 0.65; diceGroup.rotation.y += 0.75;
+        if (t >= 10) {
+          clearInterval(spin);
+          diceGroup.rotation.copy(DICE_FACE_ROTATIONS[roll]);
+          state.diceValue = roll;
+          const legal = getLegalTokens(state.turnIdx, roll);
+          if (legal.length === 0) { setTimeout(() => nextTurn(roll === 6), 600); return; }
+          const p = playersConfig[state.turnIdx];
+          if (!p.isHuman && (!isConnected || localRole === 'host')) {
+            const chosen = legal[Math.floor(Math.random() * legal.length)];
+            sendNet({ type: 'MOVE', tokenIdx: state.tokens.indexOf(chosen), roll });
+            setTimeout(() => moveToken(chosen, roll), 400);
+          } else { state.phase = 'SELECT'; updateHighlights(); renderHUD(); }
+        }
+      }, 45);
+    }
+
+    // Micrófono y audio remoto WebRTC
+    const btnMic = document.getElementById('btn-mic');
+    const btnMuteRemote = document.getElementById('btn-mute-remote');
+    const remoteAudio = document.getElementById('remote-audio');
+
+    async function toggleMic() {
+      try {
+        if (!localStream) {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          if (peerConn) {
+            localStream.getTracks().forEach(track => peerConn.addTrack(track, localStream));
+          }
+          micEnabled = true;
+        } else {
+          micEnabled = !micEnabled;
+          localStream.getAudioTracks().forEach(t => { t.enabled = micEnabled; });
+        }
+        btnMic.textContent = micEnabled ? 'Mic: ON' : 'Mic: OFF';
+        btnMic.className = micEnabled ? 'mic-on' : 'secondary';
+      } catch (err) {
+        appendChat('Sistema', 'No se pudo acceder al micrófono (verifica permisos y HTTPS).');
+      }
+    }
+
+    btnMic.addEventListener('click', toggleMic);
+    btnMuteRemote.addEventListener('click', () => {
+      remoteAudio.muted = !remoteAudio.muted;
+      btnMuteRemote.textContent = remoteAudio.muted ? 'Audio PC: OFF' : 'Audio PC: ON';
+    });
+
+    // Chat
+    document.getElementById('chat-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      const author = localRole === 'host' ? 'Anfitrión' : 'Compañero';
+      appendChat(author, text);
+      sendNet({ type: 'CHAT', author, text });
+      input.value = '';
+    });
+
+    // WebRTC P2P
+    const onlineModal = document.getElementById('online-modal');
+    const onlineStatus = document.getElementById('online-status');
+
+    function createPeer() {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      pc.ontrack = (ev) => {
+        if (ev.streams && ev.streams[0]) remoteAudio.srcObject = ev.streams[0];
+      };
+      if (localStream) {
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+      }
+      return pc;
+    }
+
+    function setupChannel(ch) {
+      dataChannel = ch;
+      dataChannel.onopen = () => {
+        isConnected = true;
+        onlineStatus.textContent = 'Estado: Conectado (tablero, chat y voz listos).';
+        appendChat('Sistema', 'Compañero conectado al equipo.');
+        renderHUD(); updateHighlights();
+        if (localRole === 'host') sendNet({ type: 'SYNC_CONFIG', playersConfig });
+      };
+      dataChannel.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'CHAT') appendChat(msg.author, msg.text);
+        else if (msg.type === 'SYNC_CONFIG') { playersConfig = msg.playersConfig; buildBoardColors(playersConfig); createTokens(); renderHUD(); }
+        else if (msg.type === 'ROLL') { state.turnIdx = msg.turnIdx; state.phase = 'ROLL'; rollDice(msg.roll); }
+        else if (msg.type === 'MOVE') { const tok = state.tokens[msg.tokenIdx]; if (tok) moveToken(tok, msg.roll); }
+      };
+    }
+
+    async function waitIce(pc) {
+      return new Promise(res => {
+        if (pc.iceGatheringState === 'complete') return res();
+        pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') res(); });
+      });
+    }
+
+    document.getElementById('btn-create-invite').addEventListener('click', async () => {
+      localRole = 'host';
+      peerConn = createPeer();
+      setupChannel(peerConn.createDataChannel('ludo'));
+      const offer = await peerConn.createOffer();
+      await peerConn.setLocalDescription(offer);
+      await waitIce(peerConn);
+      const code = btoa(JSON.stringify(peerConn.localDescription));
+      document.getElementById('invite-link-out').value = `${location.href.split('#')[0]}#invite=${code}`;
+      onlineStatus.textContent = 'Enlace generado. Envíalo a tu compañero.';
+    });
+
+    document.getElementById('btn-accept-invite').addEventListener('click', async () => {
+      localRole = 'guest';
+      const raw = document.getElementById('invite-link-in').value.trim();
+      const code = raw.includes('#invite=') ? raw.split('#invite=')[1] : raw;
+      const offer = JSON.parse(atob(code));
+      peerConn = createPeer();
+      peerConn.ondatachannel = (ev) => setupChannel(ev.channel);
+      await peerConn.setRemoteDescription(offer);
+      const answer = await peerConn.createAnswer();
+      await peerConn.setLocalDescription(answer);
+      await waitIce(peerConn);
+      document.getElementById('answer-link-out').value = btoa(JSON.stringify(peerConn.localDescription));
+      onlineStatus.textContent = 'Respuesta generada. Devuélvela al anfitrión.';
+    });
+
+    document.getElementById('btn-finalize-link').addEventListener('click', async () => {
+      const code = document.getElementById('answer-link-in').value.trim();
+      const answer = JSON.parse(atob(code));
+      await peerConn.setRemoteDescription(answer);
+      onlineStatus.textContent = 'Conexión establecida.';
+    });
+
+    // Configurador
+    const setupModal = document.getElementById('setup-modal');
+    const playerCountSelect = document.getElementById('player-count');
+    const playerConfigList = document.getElementById('player-config-list');
+
+    function renderPlayerConfigRows() {
+      const count = Number(playerCountSelect.value);
+      playerConfigList.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const ex = playersConfig[i] || { name: `Jugador ${i+1}`, isHuman: true, colorId: COLOR_PALETTE[i%4].id, team: i%2===0?'A':'B', role: i===0?'host':'guest' };
+        const card = document.createElement('div');
+        card.className = 'player-config-card';
+        card.innerHTML = `
+          <input type="text" class="cfg-name" value="${ex.name}" />
+          <select class="cfg-type">
+            <option value="human" ${ex.isHuman ? 'selected' : ''}>Humano</option>
+            <option value="ai" ${!ex.isHuman ? 'selected' : ''}>PC</option>
+          </select>
+          <select class="cfg-color">
+            ${COLOR_PALETTE.map(c => `<option value="${c.id}" ${ex.colorId === c.id ? 'selected' : ''}>${c.label}</option>`).join('')}
+          </select>
+          <select class="cfg-team">
+            <option value="A" ${ex.team === 'A' ? 'selected' : ''}>Equipo A</option>
+            <option value="B" ${ex.team === 'B' ? 'selected' : ''}>Equipo B</option>
+          </select>
+        `;
+        playerConfigList.appendChild(card);
+      }
+    }
+
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      const cards = [...playerConfigList.querySelectorAll('.player-config-card')];
+      const colors = new Set(), next = [];
+      for (let i = 0; i < cards.length; i++) {
+        const colorId = cards[i].querySelector('.cfg-color').value;
+        if (colors.has(colorId)) { document.getElementById('setup-error').textContent = 'No repitas colores.'; return; }
+        colors.add(colorId);
+        const pal = COLOR_PALETTE.find(c => c.id === colorId);
+        next.push({
+          name: cards[i].querySelector('.cfg-name').value.trim() || `Jugador ${i+1}`,
+          isHuman: cards[i].querySelector('.cfg-type').value === 'human',
+          colorId, hex: pal.hex, css: pal.css,
+          team: cards[i].querySelector('.cfg-team').value,
+          role: i === 0 ? 'host' : 'guest',
+          ...CORNER_SLOTS[i]
+        });
+      }
+      document.getElementById('setup-error').textContent = '';
+      playersConfig = next;
+      buildBoardColors(playersConfig); createTokens();
+      state.turnIdx = 0; state.diceValue = null; state.phase = 'ROLL';
+      renderHUD(); setupModal.classList.remove('open');
+      sendNet({ type: 'SYNC_CONFIG', playersConfig });
+    });
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const p = playersConfig[state.turnIdx];
+      if (!canControlPlayer(p)) return;
+      if (state.phase === 'ROLL' && raycaster.intersectObjects([diceMesh], false).length > 0) { rollDice(); return; }
+      if (state.phase === 'SELECT') {
+        const legal = getLegalTokens(state.turnIdx, state.diceValue);
+        const hits = raycaster.intersectObjects(legal.map(t => t.mesh), true);
+        if (hits.length > 0) {
+          let obj = hits[0].object; while (obj && !obj.userData.token) obj = obj.parent;
+          if (obj && obj.userData.token) {
+            sendNet({ type: 'MOVE', tokenIdx: state.tokens.indexOf(obj.userData.token), roll: state.diceValue });
+            moveToken(obj.userData.token);
+          }
+        }
+      }
+    });
+
+    playerCountSelect.addEventListener('change', renderPlayerConfigRows);
+    document.getElementById('btn-roll').addEventListener('click', () => rollDice());
+    document.getElementById('btn-setup').addEventListener('click', () => { renderPlayerConfigRows(); setupModal.classList.add('open'); });
+    document.getElementById('btn-online').addEventListener('click', () => onlineModal.classList.add('open'));
+    document.getElementById('btn-open-online-setup').addEventListener('click', () => { setupModal.classList.remove('open'); onlineModal.classList.add('open'); });
+    document.getElementById('btn-close-online').addEventListener('click', () => onlineModal.classList.remove('open'));
+    document.getElementById('btn-instructions').addEventListener('click', () => document.getElementById('instructions-modal').classList.add('open'));
+    document.getElementById('btn-close-instructions').addEventListener('click', () => document.getElementById('instructions-modal').classList.remove('open'));
+
+    if (location.hash.includes('#invite=')) {
+      document.getElementById('invite-link-in').value = location.href;
+      setupModal.classList.remove('open');
+      onlineModal.classList.add('open');
+    }
+
+    renderPlayerConfigRows(); buildBoardColors(playersConfig); createTokens(); renderHUD();
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta(), elapsed = clock.getElapsedTime();
+      state.tokens.forEach(t => {
+        if (state.hopAnim && state.hopAnim.token === t) {
+          const h = state.hopAnim; h.progress = Math.min(1, h.progress + dt / h.duration);
+          const pos = new THREE.Vector3().lerpVectors(h.from, h.to, h.progress);
+          pos.y += Math.sin(h.progress * Math.PI) * 1.15; t.mesh.position.copy(pos);
+        } else { t.mesh.position.lerp(t.targetPos, 0.16); }
+        if (t.ring.material.opacity > 0.05) { t.ring.rotation.z = elapsed * 2.4; }
+      });
+      if (burstTimer > 0) {
+        burstTimer = Math.max(0, burstTimer - dt * 1.8);
+        const s = 1 + (1 - burstTimer) * 3.5; burstRing.scale.set(s, s, 1); burstRing.material.opacity = burstTimer * 0.85;
+      }
+      diceGroup.position.y = 3.05 + Math.sin(elapsed * 2.4) * 0.16;
+      controls.update(); renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
